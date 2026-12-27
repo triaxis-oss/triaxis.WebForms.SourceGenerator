@@ -1344,6 +1344,12 @@ public class GeneratorDriverTests
     {
         var references = new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) };
         var compilation = CSharpCompilation.Create("test", new[] { CSharpSyntaxTree.ParseText(stubs) }, references);
+        result = CreateDefaultAspxDriver(markup, webConfig).RunGenerators(compilation).GetRunResult();
+        return result.GeneratedTrees.Single(t => t.FilePath.EndsWith("default_aspx.g.cs")).GetText().ToString();
+    }
+
+    internal static GeneratorDriver CreateDefaultAspxDriver(string markup, string? webConfig = null)
+    {
         var texts = new List<AdditionalText>
         {
             new InMemoryAdditionalText("/proj/Default.aspx", markup),
@@ -1358,13 +1364,11 @@ public class GeneratorDriverTests
             ["build_property.MSBuildProjectDirectory"] = "/proj",
         });
 
-        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+        return CSharpGeneratorDriver.Create(
             generators: new[] { new MarkupSourceGenerator().AsSourceGenerator() },
             additionalTexts: texts,
             parseOptions: null,
             optionsProvider: options);
-        result = driver.RunGenerators(compilation).GetRunResult();
-        return result.GeneratedTrees.Single(t => t.FilePath.EndsWith("default_aspx.g.cs")).GetText().ToString();
     }
 
     [Fact]

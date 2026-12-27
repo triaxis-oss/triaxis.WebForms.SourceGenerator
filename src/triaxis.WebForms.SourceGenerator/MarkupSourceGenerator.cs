@@ -373,11 +373,12 @@ public sealed class MarkupSourceGenerator : IIncrementalGenerator
         // defaults + web.config <pages><namespaces> + per-page <%@ Import %>.
         // Validated against the compilation so we never emit a using for a
         // namespace that isn't referenced.
+        // Aliases ("X=Some.Type") are exempt: dropping one hides its bad target.
         var usings = s_defaultImports
             .Concat(pageNamespaces)
             .Concat(parsed.Imports)
             .Distinct(StringComparer.Ordinal)
-            .Where(ns => NamespaceExists(compilation, ns))
+            .Where(ns => ns.Contains("=") || NamespaceExists(compilation, ns))
             .ToList();
 
         // Fold the page's own <%@ Register %> directives over the site-wide
