@@ -33,6 +33,43 @@ public class FrameworkCompilationTests
         AssertCompiles(EmitFrame("<%@ Page Inherits=\"System.Web.UI.Page\" %>\r\n"));
     }
 
+    [Theory]
+    [InlineData("<%@ Import Namespace=\"Row=B.Row\" %><%= Row.OnlyB %>", "")]
+    [InlineData("<%= Row.OnlyB %>", "<add namespace=\"Row=B.Row\" />")]
+    [InlineData("<%@ Import Namespace=\"Sub=B.Nested\" %><%= Sub.Thing.Value %>", "")]
+    [InlineData("<%= Sub.Thing.Value %>", "<add namespace=\"Sub=B.Nested\" />")]
+    public void Aliased_import_compiles_alongside_same_named_class(string markup, string configNamespaces)
+    {
+        Assert.Empty(CompilePage(markup, "<add namespace=\"A\" />" + configNamespaces));
+    }
+
+    [Theory]
+    [InlineData("<%@ Import Namespace=\"Row=No.Such.Row\" %>", "")]
+    [InlineData("", "<add namespace=\"Row=No.Such.Row\" />")]
+    public void Alias_with_unknown_target_is_reported_by_the_compiler(string markup, string configNamespaces)
+    {
+        string error = Assert.Single(CompilePage(markup, configNamespaces));
+        Assert.Contains("CS0246", error);
+        Assert.Contains("'No'", error);
+    }
+
+    private static string[] CompilePage(string markup, string configNamespaces)
+    {
+        const string rows =
+            "namespace A { public class Row { } }\n" +
+            "namespace B { public class Row { public const string OnlyB = \"b\"; } }\n" +
+            "namespace B.Nested { public class Thing { public const string Value = \"t\"; } }\n";
+
+        GeneratorDriverTests
+            .CreateDefaultAspxDriver(
+                "<%@ Page Inherits=\"System.Web.UI.Page\" %>" + markup,
+                $"<configuration><system.web><pages><namespaces>{configNamespaces}</namespaces></pages></system.web></configuration>")
+            .RunGeneratorsAndUpdateCompilation(CreateCompilation(rows), out Compilation compilation, out _);
+
+        Assert.Contains(compilation.SyntaxTrees, t => t.FilePath.EndsWith("default_aspx.g.cs"));
+        return Errors(compilation);
+    }
+
     private static string EmitFrame(string markup)
     {
         MarkupDirective directive = MarkupParserDriver
@@ -40,7 +77,9 @@ public class FrameworkCompilationTests
         return PageFrameEmitter.Emit(directive, "/Default.aspx");
     }
 
-    private static void AssertCompiles(string frame)
+    private static void AssertCompiles(string frame) => Assert.Empty(Errors(CreateCompilation(frame)));
+
+    private static CSharpCompilation CreateCompilation(string source)
     {
         // The frame references ASP._global_asax (emitted separately) and calls
         // InitializeCulture, which is protected on Page — supply the first and
@@ -48,19 +87,18 @@ public class FrameworkCompilationTests
         const string companions =
             "namespace ASP { public class _global_asax : global::System.Web.HttpApplication { } }\n";
 
-        CSharpCompilation compilation = CSharpCompilation.Create(
+        return CSharpCompilation.Create(
             "frameworkprobe",
-            new[] { CSharpSyntaxTree.ParseText(frame), CSharpSyntaxTree.ParseText(companions) },
+            new[] { CSharpSyntaxTree.ParseText(source), CSharpSyntaxTree.ParseText(companions) },
             ReferenceAssemblies(),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+    }
 
-        string[] errors = compilation.GetDiagnostics()
+    private static string[] Errors(Compilation compilation) =>
+        compilation.GetDiagnostics()
             .Where(d => d.Severity == DiagnosticSeverity.Error)
             .Select(d => d.ToString())
             .ToArray();
-
-        Assert.Empty(errors);
-    }
 
     private static IEnumerable<MetadataReference> ReferenceAssemblies()
     {
